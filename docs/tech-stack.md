@@ -60,6 +60,8 @@ Current size (one program): 51 portfolios, 479 modules, 520 KB. The median modul
 
 **Most modules are "shared prompt + student answer".** 431 of 479 modules start with one of about 12 prompts that every portfolio shares, e.g. *"What are some academic skills you want to develop further this semester, and why?"*. Prompts run 150–500 characters, about a third to half of a typical module. About 33 modules are the prompt alone, with no answer. A few prompts have variants (the music-student versions) or take 2 lines.
 
+> **Being redesigned:** prompts become a fixed list per program type, matched by text and then by position, with one portfolio per submission. See [ingest-design.md](ingest-design.md). The detection described below will be replaced.
+
 **Chunking decision: one answer = one chunk, with the prompt stripped off.**
 - Ingest detects prompts from the data. A prompt is the longest opening, in whole lines, that at least `PROMPT_MIN_SHARED` (default 5) modules share. Prompts go in a `prompts` table, and each chunk keeps a `prompt_id`.
 - Only the answer is embedded and keyword-indexed. Otherwise the answers to one prompt would cluster together by question instead of by what each student said, and prompt words would match about 49 chunks each.
