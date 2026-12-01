@@ -5,5 +5,14 @@
 # Scraped data from scraper/ (contains student records) — never commit
 /output/
 
+# SQLite database built from that data (same student records) — never commit
+/data/
+
+# Local settings overrides
+.env
+
+# Python
+__pycache__/
+
 # OS
 .DS_Store

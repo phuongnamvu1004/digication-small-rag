@@ -8,7 +8,9 @@ PYTHON_VERSION ?= 3.12
 # --no-capture-output streams output live instead of printing it all at the end.
 RUN := conda run --no-capture-output -n $(ENV_NAME)
 
-.PHONY: help env install check remove-env
+PY  := $(RUN) python -m
+
+.PHONY: help env install check remove-env db db-stats reset-db
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -27,3 +29,16 @@ check: ## Confirm Python, sqlite-vec and torch/MPS work in the env
 
 remove-env: ## Delete the conda env
 	conda env remove -y -n $(ENV_NAME)
+
+# --- Database (data/rag.db) ---
+
+db: ## Create data/rag.db and its tables (safe to re-run)
+	$(PY) rag.db init
+
+db-stats: ## Show row counts and settings of data/rag.db
+	@$(PY) rag.db stats
+
+reset-db: ## Delete data/rag.db (asks first)
+	@printf 'Delete the database (all ingested data and embeddings)? [y/N] '; \
+	read ans; [ "$$ans" = y ] || [ "$$ans" = Y ] || { echo 'Cancelled.'; exit 1; }
+	$(PY) rag.db reset

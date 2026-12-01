@@ -58,7 +58,14 @@ output/<program-slug>/
 
 Current size (one program): 51 portfolios, 479 modules, 520 KB. The median module is ~520 characters, the 90th percentile ~1,100, and the max ~3,000 (roughly 750 tokens).
 
-**Chunking decision: one module = one chunk.** Almost every module fits in a 512-token embedder window, and a module is a natural unit (one prompt plus one answer). Only modules over the model's limit get split, with a small overlap. Revisit this if new programs bring much longer modules.
+**Most modules are "shared prompt + student answer".** 431 of 479 modules start with one of about 12 prompts that every portfolio shares, e.g. *"What are some academic skills you want to develop further this semester, and why?"*. Prompts run 150–500 characters, about a third to half of a typical module. About 33 modules are the prompt alone, with no answer. A few prompts have variants (the music-student versions) or take 2 lines.
+
+**Chunking decision: one answer = one chunk, with the prompt stripped off.**
+- Ingest detects prompts from the data. A prompt is the longest opening, in whole lines, that at least `PROMPT_MIN_SHARED` (default 5) modules share. Prompts go in a `prompts` table, and each chunk keeps a `prompt_id`.
+- Only the answer is embedded and keyword-indexed. Otherwise the answers to one prompt would cluster together by question instead of by what each student said, and prompt words would match about 49 chunks each.
+- Unanswered modules (prompt only) get no chunk.
+- `prompt_id` also makes per-question retrieval possible ("what did students say their goals were?").
+- Almost every answer fits in a 512-token embedder window. Only answers over the model's limit get split, with a small overlap. Revisit this if new programs bring much longer modules.
 
 ## Environment: conda + requirements.txt
 
@@ -115,8 +122,10 @@ One file, `data/rag.db`. It's gitignored, because it holds student text. Propose
 
 | Table | Kind | Holds |
 |---|---|---|
-| `portfolios` | regular | `portfolio_id`, `submission_id`, `program_slug`, `title`, `full_url`, `scraped_at` |
-| `chunks` | regular | `chunk_id`, `portfolio_id`, `page`, `module_id`, `chunk_index`, `text`, `text_hash` |
+| `programs` | regular | `program_slug`, `program_id`, `name`, `scraped_at` (one row per scraper output folder) |
+| `portfolios` | regular | `portfolio_id`, `submission_id`, `submitter_id`, `submitted_at`, `program_slug`, `title`, `full_url` |
+| `prompts` | regular | `prompt_id`, `text` (shared question text detected by ingest) |
+| `chunks` | regular | `chunk_id`, `portfolio_id`, `prompt_id`, `page`, `module_id`, `chunk_index`, `text` (answer only), `text_hash` |
 | `chunks_fts` | FTS5 virtual (external content on `chunks`) | keyword index, BM25 ranking |
 | `chunk_vec` | `vec0` virtual | `chunk_id` → `embedding float[384]` |
 | `meta` | regular | embedding model name, dimension, schema version |
@@ -180,6 +189,7 @@ digication-small-rag/
   docs/tech-stack.md
   Makefile            # one target per step (not scraping)
   requirements.txt
+  .env.example        # all settings with their defaults; copy to .env
   .env                # optional overrides (gitignored)
   rag/
     config.py         # defaults: paths, model names, top_k
