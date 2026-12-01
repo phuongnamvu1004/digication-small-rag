@@ -1,0 +1,29 @@
+# One target per step. Scraping is not here: run `npm start` inside scraper/.
+# Override settings on the command line, e.g. `make env PYTHON_VERSION=3.11`.
+
+ENV_NAME       ?= digication-rag
+PYTHON_VERSION ?= 3.12
+
+# Runs a command inside the env without needing `conda activate` first.
+# --no-capture-output streams output live instead of printing it all at the end.
+RUN := conda run --no-capture-output -n $(ENV_NAME)
+
+.PHONY: help env install check remove-env
+
+help: ## List targets
+	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
+
+env: ## Create the conda env (Python only, from conda-forge)
+	conda create -y -n $(ENV_NAME) -c conda-forge python=$(PYTHON_VERSION)
+
+install: ## Install requirements.txt into the env
+	$(RUN) python -m pip install --upgrade pip
+	$(RUN) python -m pip install -r requirements.txt
+
+check: ## Confirm Python, sqlite-vec and torch/MPS work in the env
+	$(RUN) python -c "import sys; print('python', sys.version.split()[0])"
+	$(RUN) python -c "import sqlite3, sqlite_vec; db = sqlite3.connect(':memory:'); db.enable_load_extension(True); sqlite_vec.load(db); print('sqlite', sqlite3.sqlite_version, '| sqlite-vec', db.execute('select vec_version()').fetchone()[0])"
+	$(RUN) python -c "import torch; print('torch', torch.__version__, '| mps available:', torch.backends.mps.is_available())"
+
+remove-env: ## Delete the conda env
+	conda env remove -y -n $(ENV_NAME)

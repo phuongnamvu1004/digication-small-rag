@@ -1,0 +1,11 @@
+# Python dependencies for the RAG pipeline. Install with: make install
+# Pin exact versions (pip freeze) once the PoC works.
+
+sqlite-vec              # vector search inside SQLite
+sentence-transformers   # embedder + reranker; pulls torch (CPU/MPS wheel on macOS arm64)
+numpy
+python-dotenv           # reads settings overrides from .env
+
+# Later steps:
+# ollama                # Python client for the local Ollama server
+# streamlit             # UI
