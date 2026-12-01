@@ -34,7 +34,7 @@ Steps:
 5. `GetPortfolio`: gets each portfolio's `fullUrl`.
 6. Opens each portfolio in a headless browser and saves the text of every module (`div[id^="module-"]`).
 
-Each run is saved to its own folder, `<OUTPUT_DIR>/<program-slug>_<YYYY-MM-DD_HH-mm-ss>/`, so earlier scrapes are kept. `OUTPUT_DIR` defaults to `output/` (see [Configuration](#configuration)):
+Each program is saved to one folder, `<OUTPUT_DIR>/<program-slug>/`, and every run replaces it. `OUTPUT_DIR` defaults to `output/` (see [Configuration](#configuration)). A run writes into a hidden `.<program-slug>.partial/` folder and swaps it in only when it finishes, so a failed run leaves the previous scrape untouched (the partial folder is cleared on the next run). Each program folder contains:
 
 - `submission-ids.json`: the list of submission IDs.
 - `submissions.json`: each submission with its portfolio ID, title, and `fullUrl`.
@@ -48,7 +48,7 @@ Settings are read from `.env` in the `web-scraper` folder. Copy `.env.example` t
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OUTPUT_DIR` | `output` | Where run folders are saved. Absolute, or relative to the `web-scraper` folder. |
+| `OUTPUT_DIR` | `output` | Where program folders are saved. Absolute, or relative to the `web-scraper` folder. |
 
 - A variable set in the shell takes precedence over `.env`, which is handy for a one-off run: `OUTPUT_DIR=/tmp/test npm start`.
 - All paths (`OUTPUT_DIR`, `auth/`, `.env`) are resolved from the `web-scraper` folder, not from the folder you run the command in.

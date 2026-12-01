@@ -1,3 +1,7 @@
+# IDE
+.vscode/
+.idea/
+
 # Scraped data from scraper/ (contains student records) — never commit
 /output/
 

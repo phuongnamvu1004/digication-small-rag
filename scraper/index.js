@@ -73,15 +73,16 @@ const programArg = options.values.program ?? options.positionals[0] ?? DEFAULT_P
 // Accept either the slug or a full /app/p/<slug>/... URL.
 const PROGRAM_SLUG = programArg.match(/\/app\/p\/([^/]+)/)?.[1] ?? programArg;
 
-// Each run gets its own folder
-const pad = (n) => String(n).padStart(2, "0");
+// Each program has one folder, replaced by every run. A run writes into a hidden ".partial" folder
+// and swaps it in only after it finishes, so a failed run leaves the previous scrape untouched
+// and files from the previous scrape (e.g. a removed portfolio) never linger.
 const START = new Date();
-const RUN_STAMP =
-  `${START.getFullYear()}-${pad(START.getMonth() + 1)}-${pad(START.getDate())}_` +
-  `${pad(START.getHours())}-${pad(START.getMinutes())}-${pad(START.getSeconds())}`;
-const RUN_DIR = path.join(OUT_DIR, `${PROGRAM_SLUG}_${RUN_STAMP}`);
-// Shorter paths in the log when the run folder is inside this project.
-const RUN_LABEL = RUN_DIR.startsWith(SCRIPT_DIR + path.sep) ? path.relative(SCRIPT_DIR, RUN_DIR) : RUN_DIR;
+const PROGRAM_DIR = path.join(OUT_DIR, PROGRAM_SLUG);
+const RUN_DIR = path.join(OUT_DIR, `.${PROGRAM_SLUG}.partial`);
+const OLD_DIR = path.join(OUT_DIR, `.${PROGRAM_SLUG}.old`);
+// Shorter paths in the log when the output folder is inside this project.
+const label = (dir) => (dir.startsWith(SCRIPT_DIR + path.sep) ? path.relative(SCRIPT_DIR, dir) : dir);
+const RUN_LABEL = label(RUN_DIR);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const secondsSince = (t) => ((Date.now() - t) / 1000).toFixed(1);
@@ -161,8 +162,11 @@ async function main() {
   const haveSession = await fs.access(AUTH_FILE).then(() => true, () => false);
   if (FORCE_LOGIN || !haveSession) await login();
 
+  // Clear leftovers from an earlier run that failed or was interrupted.
+  await fs.rm(RUN_DIR, { recursive: true, force: true });
+  await fs.rm(OLD_DIR, { recursive: true, force: true });
   await fs.mkdir(RUN_DIR, { recursive: true });
-  console.log(`Saving this run to ${RUN_DIR}/`);
+  console.log(`Saving this run to ${RUN_DIR}/ (moved to ${PROGRAM_DIR}/ when it finishes)`);
 
   const { gql, dispose } = await createClient();
   try {
@@ -218,7 +222,18 @@ async function main() {
   } finally {
     await dispose();
   }
+  await replaceProgramDir();
   console.log(`Total time: ${secondsSince(START.getTime())}s`);
+}
+
+// Swap the finished run in for the previous scrape. The old folder is moved aside first rather
+// than deleted, so if the second rename fails the previous scrape can still be recovered.
+async function replaceProgramDir() {
+  const hadPrevious = existsSync(PROGRAM_DIR);
+  if (hadPrevious) await fs.rename(PROGRAM_DIR, OLD_DIR);
+  await fs.rename(RUN_DIR, PROGRAM_DIR);
+  if (hadPrevious) await fs.rm(OLD_DIR, { recursive: true, force: true });
+  console.log(`\n${hadPrevious ? "Replaced" : "Saved"} ${label(PROGRAM_DIR)}/`);
 }
 
 // 4 + 5 for one submission. Non-fatal errors are recorded on the entry so one bad
