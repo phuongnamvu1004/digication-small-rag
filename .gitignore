@@ -1,0 +1,5 @@
+# Scraped data from scraper/ (contains student records) — never commit
+/output/
+
+# OS
+.DS_Store
