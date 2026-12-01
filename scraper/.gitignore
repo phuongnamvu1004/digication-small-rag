@@ -1,0 +1,14 @@
+# Dependencies
+node_modules/
+
+# Saved SSO session (cookies) — never commit
+auth/
+.env
+.env.*
+!.env.example
+
+# Scraped data (may contain student records)
+output/
+
+# OS
+.DS_Store
