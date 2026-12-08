@@ -100,6 +100,8 @@ Hand-labelling stops scaling once more programs are ingested. The plan is to bui
 
 ### 2. One alignment instead of rules
 
+> A learned version of steps 2, 3 and 5 (classifier trained on text-matched answers + an order-respecting hidden Markov model), with its costs, is in [ml-module-question-pairing.md](ml-module-question-pairing.md).
+
 Treat each portfolio as aligning its modules, in order, to the program's question slots. Each module/question pair gets a score:
 - question text or structure match: near-certain
 - answer/question embedding similarity
