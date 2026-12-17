@@ -166,10 +166,14 @@ The prompt sets live in the repo in `rag/program_types.py`: each type's prompts,
 - [ ] Decide the Q9 canonical wording, and update `use-cases-for-rag.md` if needed.
 - [ ] Add the micro-internship type (4 prompts) once a micro-internship program is scraped and its wordings are checked.
 
-**Ingest (`make ingest`)**
-- [ ] Choose the latest portfolio per submission, and log the dropped ones.
-- [ ] Match modules to prompts: text match (assumption 3), then gap fill (assumption 4), else unassigned.
-- [ ] Strip matched prompt text, and mark `empty` and `skipped` modules.
+**Cleaning (`make clean-data`, done 2026-12-17: `rag/clean.py`, format in [cleaned-format.md](cleaned-format.md))**
+- [x] Choose the latest portfolio per submission, and log the dropped ones.
+- [x] Match modules to prompts: text match (assumption 3), then gap fill (assumption 4), else unassigned.
+- [x] Strip matched prompt text, and mark `empty` and `skipped` modules.
+- [x] FYA prompt list with wordings in `rag/program_types.py` (micro-internship drafted, unverified).
+- Open decisions resolved by the implementation: duplicated portfolio → second copy skipped (it follows the Academic Planning module); answers-only and single-module portfolios → unassigned; `. . 2 3 …` → unassigned. Still open: Q9 canonical wording in `use-cases-for-rag.md`, minimum answer length.
+
+**Ingest (`make ingest`, reads `output-to-ingest/`)**
 - [ ] Write `programs`, `portfolios`, `modules` and `chunks`. The keyword index fills itself via triggers.
 - [ ] Make re-runs safe: re-ingesting a program replaces its rows, and deletes the `chunk_vec` rows of removed chunks.
 - [ ] Print a summary at the end: per question, how many answers were matched by text, matched by position, empty, plus how many modules were unassigned.

@@ -10,7 +10,7 @@ RUN := conda run --no-capture-output -n $(ENV_NAME)
 
 PY  := $(RUN) python -m
 
-.PHONY: help env install check remove-env db db-stats reset-db
+.PHONY: help env install check remove-env db db-stats reset-db clean-data
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -29,6 +29,11 @@ check: ## Confirm Python, sqlite-vec and torch/MPS work in the env
 
 remove-env: ## Delete the conda env
 	conda env remove -y -n $(ENV_NAME)
+
+# --- Cleaning (output/ → output-to-ingest/) ---
+
+clean-data: ## Split scraped modules into question + answer: output/<slug>/ → output-to-ingest/<slug>/cleaned.json (PROGRAM=<slug> for one)
+	$(PY) rag.clean $(PROGRAM)
 
 # --- Database (data/rag.db) ---
 

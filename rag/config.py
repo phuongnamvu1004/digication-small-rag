@@ -16,7 +16,8 @@ def _path(name: str, default: str) -> Path:
 
 
 DB_PATH = _path("DB_PATH", "data/rag.db")
-OUTPUT_DIR = _path("OUTPUT_DIR", "output")  # scraper output, read by ingest
+OUTPUT_DIR = _path("OUTPUT_DIR", "output")  # raw scraper output, read by clean
+INGEST_DIR = _path("INGEST_DIR", "output-to-ingest")  # cleaned output, read by ingest
 
 # Ingest: a module opening (whole lines) shared by at least this many modules is treated
 # as a prompt and stripped from the answer.

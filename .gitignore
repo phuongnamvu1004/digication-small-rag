@@ -5,6 +5,9 @@
 # Scraped data from scraper/ (contains student records) — never commit
 /output/
 
+# Cleaned scraper output (same student records) — never commit
+/output-to-ingest/
+
 # SQLite database built from that data (same student records) — never commit
 /data/
 
