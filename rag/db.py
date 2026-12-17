@@ -8,6 +8,7 @@
 import argparse
 import sqlite3
 import sys
+from pathlib import Path
 
 import sqlite_vec
 
@@ -15,77 +16,9 @@ from rag import config
 
 SCHEMA_VERSION = 1
 
-# Plain tables, plus the FTS5 index kept in sync with `chunks` by triggers.
-# The vec0 table is created separately because its size depends on EMBED_DIM.
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS meta (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-
--- One row per scraped program (one scraper output folder).
-CREATE TABLE IF NOT EXISTS programs (
-    program_slug TEXT PRIMARY KEY,
-    program_id   TEXT,
-    name         TEXT,
-    scraped_at   TEXT
-);
-
--- One row per student portfolio. A submission (and a submitter) can have several portfolios.
-CREATE TABLE IF NOT EXISTS portfolios (
-    portfolio_id  INTEGER PRIMARY KEY,
-    submission_id INTEGER NOT NULL,
-    submitter_id  TEXT,           -- the student; links all of one student's portfolios
-    submitted_at  TEXT,           -- ISO timestamp
-    program_slug  TEXT NOT NULL REFERENCES programs(program_slug) ON DELETE CASCADE,
-    title         TEXT,
-    full_url      TEXT
-);
-CREATE INDEX IF NOT EXISTS portfolios_program ON portfolios(program_slug);
-CREATE INDEX IF NOT EXISTS portfolios_submitter ON portfolios(submitter_id);
-
--- Shared question text that many modules start with (detected by ingest), e.g.
--- "What are some academic skills you want to develop further this semester, and why?"
-CREATE TABLE IF NOT EXISTS prompts (
-    prompt_id INTEGER PRIMARY KEY,
-    text      TEXT NOT NULL UNIQUE
-);
-
--- One row per chunk of a student's answer. A module is one chunk unless the answer is too
--- long for the embedder. `text` is the answer only (the prompt is stripped off), because
--- that is what gets embedded and keyword-indexed. Original module text = prompt + answer.
--- Modules that contain only a prompt (unanswered) get no chunk.
-CREATE TABLE IF NOT EXISTS chunks (
-    chunk_id     INTEGER PRIMARY KEY,
-    portfolio_id INTEGER NOT NULL REFERENCES portfolios(portfolio_id) ON DELETE CASCADE,
-    prompt_id    INTEGER REFERENCES prompts(prompt_id),  -- NULL: module has no shared prompt
-    page         TEXT,
-    module_id    TEXT NOT NULL,
-    chunk_index  INTEGER NOT NULL DEFAULT 0,
-    text         TEXT NOT NULL,
-    text_hash    TEXT NOT NULL,  -- lets ingest/embed skip unchanged text
-    UNIQUE (portfolio_id, module_id, chunk_index)
-);
-CREATE INDEX IF NOT EXISTS chunks_prompt ON chunks(prompt_id);
-
--- Keyword index over chunks.text (BM25). "External content" = it stores no copy of the text.
-CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
-    text,
-    content = 'chunks',
-    content_rowid = 'chunk_id',
-    tokenize = 'porter unicode61'
-);
-CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
-    INSERT INTO chunks_fts(rowid, text) VALUES (new.chunk_id, new.text);
-END;
-CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
-    INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES ('delete', old.chunk_id, old.text);
-END;
-CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE OF text ON chunks BEGIN
-    INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES ('delete', old.chunk_id, old.text);
-    INSERT INTO chunks_fts(rowid, text) VALUES (new.chunk_id, new.text);
-END;
-"""
+# Plain tables, plus the FTS5 index kept in sync with `chunks` by triggers (see docs/schema.md).
+# The vec0 table is created in init() because its size depends on EMBED_DIM.
+SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
 
 def connect(path=None) -> sqlite3.Connection:
@@ -105,7 +38,7 @@ def init() -> None:
     existed = config.DB_PATH.exists()
     db = connect()
     with db:
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA_FILE.read_text())
         # Vectors: one row per chunk, same id as chunks.chunk_id. Cosine distance suits
         # sentence-transformers embeddings. Not tied to `chunks` by triggers: `embed` fills it.
         db.execute(
