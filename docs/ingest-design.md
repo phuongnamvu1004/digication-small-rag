@@ -155,11 +155,11 @@ The prompt sets live in the repo in `rag/program_types.py`: each type's prompts,
 - [ ] If they differ: update `scraper/portfolio.js` to also save `blocks: [{ type, bold, text }]` per module (keep `text` as is), re-scrape, and `git subtree push` the change to the scraper repo.
 - [ ] Adjust the matching in this doc to use block structure first, then text.
 
-**Schema**
-- [ ] Add `program_types`, `prompt_variants` and `modules` to `rag/db.py`. Redesign `prompts`, slim `chunks`, add `programs.program_type`, make `portfolios.submission_id` unique.
-- [ ] Remove `PROMPT_MIN_SHARED` from `rag/config.py` and `.env.example`.
-- [ ] Bump `SCHEMA_VERSION`, then `make reset-db` and `make db`.
-- [ ] Update the schema table and chunking section in `tech-stack.md`.
+**Schema (done 2026-12-17: schema_version 2, see [schema.md](schema.md))**
+- [x] Add `program_types` and `modules`. Redesign `prompts`, slim `chunks`, add `programs.program_type`, make `portfolios.submission_id` unique. `prompt_variants` dropped to keep it simple: wordings stay in `rag/program_types.py`, only the cleaner needs them.
+- [x] Remove `PROMPT_MIN_SHARED` from `rag/config.py` and `.env.example`.
+- [x] Bump `SCHEMA_VERSION`. Rebuild with `make reset-db && make db`.
+- [x] Point the schema section in `tech-stack.md` to `schema.md`.
 
 **Prompt sets**
 - [ ] Create `rag/program_types.py` with the FYA type: 9 prompts in order, sections, all wordings from the table above, slug rule `first-year-advising-*`, and the Academic Planning skip rule.

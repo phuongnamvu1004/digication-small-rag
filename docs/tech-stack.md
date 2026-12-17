@@ -60,10 +60,8 @@ Current size (one program): 51 portfolios, 479 modules, 520 KB. The median modul
 
 **Most modules are "shared prompt + student answer".** 431 of 479 modules start with one of about 12 prompts that every portfolio shares, e.g. *"What are some academic skills you want to develop further this semester, and why?"*. Prompts run 150–500 characters, about a third to half of a typical module. About 33 modules are the prompt alone, with no answer. A few prompts have variants (the music-student versions) or take 2 lines.
 
-> **Being redesigned:** prompts become a fixed list per program type, matched by text and then by position, with one portfolio per submission. See [ingest-design.md](ingest-design.md). The detection described below will be replaced.
-
 **Chunking decision: one answer = one chunk, with the prompt stripped off.**
-- Ingest detects prompts from the data. A prompt is the longest opening, in whole lines, that at least `PROMPT_MIN_SHARED` (default 5) modules share. Prompts go in a `prompts` table, and each chunk keeps a `prompt_id`.
+- `make clean-data` matches each module to its program type's fixed question list (by wording, then by position) and strips the question. See [ingest-design.md](ingest-design.md) and [cleaned-format.md](cleaned-format.md).
 - Only the answer is embedded and keyword-indexed. Otherwise the answers to one prompt would cluster together by question instead of by what each student said, and prompt words would match about 49 chunks each.
 - Unanswered modules (prompt only) get no chunk.
 - `prompt_id` also makes per-question retrieval possible ("what did students say their goals were?").
@@ -105,7 +103,8 @@ Every Python step runs through `make` from the repo root. Each target does one t
 | `make env` | Create the conda env (Python 3.12, conda-forge) | Next |
 | `make install` | `pip install -r requirements.txt` into the env | Next |
 | `make db` | Create `data/rag.db` and its schema; does nothing if it already exists | Next |
-| `make ingest` | Load `output/*/` JSON into `portfolios` + `chunks`, and update the FTS index | Next |
+| `make clean-data` | Split raw `output/*/` modules into question + answer → `output-to-ingest/*/cleaned.json` | Done |
+| `make ingest` | Load `output-to-ingest/*/cleaned.json` into `programs`, `portfolios`, `modules` + `chunks` (FTS index fills itself) | Next |
 | `make embed` | Embed new or changed chunks into `chunk_vec` | Next |
 | `make search Q="..."` | Hybrid retrieve + rerank, and print the top chunks | Later |
 | `make answer Q="..."` | Search + Ollama generation, with citations | Later |
@@ -120,17 +119,7 @@ How it runs Python:
 
 ## Database: SQLite + FTS5 + sqlite-vec
 
-One file, `data/rag.db`. It's gitignored, because it holds student text. Proposed tables:
-
-| Table | Kind | Holds |
-|---|---|---|
-| `programs` | regular | `program_slug`, `program_id`, `name`, `scraped_at` (one row per scraper output folder) |
-| `portfolios` | regular | `portfolio_id`, `submission_id`, `submitter_id`, `submitted_at`, `program_slug`, `title`, `full_url` |
-| `prompts` | regular | `prompt_id`, `text` (shared question text detected by ingest) |
-| `chunks` | regular | `chunk_id`, `portfolio_id`, `prompt_id`, `page`, `module_id`, `chunk_index`, `text` (answer only), `text_hash` |
-| `chunks_fts` | FTS5 virtual (external content on `chunks`) | keyword index, BM25 ranking |
-| `chunk_vec` | `vec0` virtual | `chunk_id` → `embedding float[384]` |
-| `meta` | regular | embedding model name, dimension, schema version |
+One file, `data/rag.db`. It's gitignored, because it holds student text. Tables: `program_types`, `prompts`, `programs`, `portfolios`, `modules`, `chunks`, plus the `chunks_fts` keyword index, the `chunk_vec` vector table and `meta`. The full schema, with a diagram and rebuild instructions, is in [schema.md](schema.md).
 
 Why this shape:
 - **One file, zero servers.** Back it up or reset it by copying or deleting a single file.

@@ -1,42 +1,62 @@
 # Database schema
 
-Status: schema_version 1, as of 2026-12-17. The SQL itself is in [`rag/schema.sql`](../rag/schema.sql), which `make db` loads; this doc explains it. A redesign is planned (see [Planned changes](#planned-changes)).
+Status: schema_version 2, as of 2026-12-17. The SQL is in [`rag/schema.sql`](../rag/schema.sql), which `make db` loads; this doc explains it.
 
-One SQLite file, `data/rag.db` (gitignored: it holds student text). Four tables hold the data, two search indexes are built from it, and one table records the settings it was built with.
+One SQLite file, `data/rag.db` (gitignored: it holds student text). It is a **rebuildable copy** of `output-to-ingest/*/cleaned.json` ([cleaned-format.md](cleaned-format.md)): nothing is entered into it by hand, so it can always be deleted and rebuilt.
 
 ```mermaid
 erDiagram
+    program_types ||--o{ prompts : "type_slug"
+    program_types ||--o{ programs : "type_slug"
     programs ||--o{ portfolios : "program_slug"
-    portfolios ||--o{ chunks : "portfolio_id"
-    prompts |o--o{ chunks : "prompt_id (nullable)"
+    portfolios ||--o{ modules : "portfolio_id"
+    prompts |o--o{ modules : "prompt_id (nullable)"
+    modules ||--o{ chunks : "module_id (answered only)"
     chunks ||--|| chunks_fts : "chunk_id = rowid (triggers)"
     chunks ||--o| chunk_vec : "chunk_id (filled by embed)"
 
+    program_types {
+        TEXT type_slug PK
+        TEXT name
+    }
+    prompts {
+        INTEGER prompt_id PK
+        TEXT program_type FK
+        INTEGER number
+        TEXT section
+        TEXT text
+    }
     programs {
         TEXT program_slug PK
         TEXT program_id
         TEXT name
+        TEXT program_type FK
         TEXT scraped_at
     }
     portfolios {
         INTEGER portfolio_id PK
-        INTEGER submission_id
+        INTEGER submission_id UK
         TEXT submitter_id
         TEXT submitted_at
         TEXT program_slug FK
         TEXT title
         TEXT full_url
     }
-    prompts {
-        INTEGER prompt_id PK
-        TEXT text UK
+    modules {
+        TEXT module_id PK
+        INTEGER portfolio_id FK
+        INTEGER position
+        TEXT page
+        TEXT raw_text
+        INTEGER prompt_id FK
+        TEXT answer
+        TEXT match
+        TEXT status
+        TEXT note
     }
     chunks {
         INTEGER chunk_id PK
-        INTEGER portfolio_id FK
-        INTEGER prompt_id FK
-        TEXT page
-        TEXT module_id
+        TEXT module_id FK
         INTEGER chunk_index
         TEXT text
         TEXT text_hash
@@ -45,114 +65,124 @@ erDiagram
 
 ## Tables
 
-### `programs`: one row per scraped program
+### `program_types` and `prompts`: the fixed question lists
 
-| Column | Type | Notes |
-|---|---|---|
-| `program_slug` | TEXT, primary key | e.g. `first-year-advising-portfolio-summer-2025`; the scraper's output folder name |
-| `program_id` | TEXT | Digication's program ID |
-| `name` | TEXT | Program display name |
-| `scraped_at` | TEXT | ISO timestamp of the scrape |
+Loaded by `make db` from [`rag/program_types.py`](../rag/program_types.py), not by ingest. Re-running `make db` updates them, so editing a question there and running `make db` is enough.
 
-Deleting a program deletes its portfolios, and through them their chunks (`ON DELETE CASCADE`).
-
-### `portfolios`: one row per student portfolio
-
-| Column | Type | Notes |
-|---|---|---|
-| `portfolio_id` | INTEGER, primary key | Digication's portfolio ID |
-| `submission_id` | INTEGER, required | Not unique yet: a submission can have several portfolios |
-| `submitter_id` | TEXT | The student; links all of one student's portfolios |
-| `submitted_at` | TEXT | ISO timestamp |
-| `program_slug` | TEXT, required | → `programs` |
-| `title` | TEXT | Portfolio title, used in citations |
-| `full_url` | TEXT | Portfolio URL, used in citations |
-
-Indexes: `portfolios_program` (`program_slug`), `portfolios_submitter` (`submitter_id`).
-
-### `prompts`: shared question text
-
-| Column | Type | Notes |
-|---|---|---|
-| `prompt_id` | INTEGER, primary key | |
-| `text` | TEXT, required, unique | The question, e.g. "What are some academic skills you want to develop further this semester, and why?" |
-
-### `chunks`: the student answers that get searched
-
-| Column | Type | Notes |
-|---|---|---|
-| `chunk_id` | INTEGER, primary key | Also the row id in `chunks_fts` and `chunk_vec` |
-| `portfolio_id` | INTEGER, required | → `portfolios` |
-| `prompt_id` | INTEGER | → `prompts`; NULL when the module isn't tied to a question |
-| `page` | TEXT | Portfolio page path. Contains the student's name. |
-| `module_id` | TEXT, required | Digication's module ID; unique across the current scrape |
-| `chunk_index` | INTEGER, default 0 | 0 unless an answer is split for the embedder |
-| `text` | TEXT, required | **The answer only**, question stripped. This is what's embedded and keyword-indexed. |
-| `text_hash` | TEXT, required | Hash of `text`, so ingest and embed can skip unchanged answers |
-
-Unique on (`portfolio_id`, `module_id`, `chunk_index`). Index: `chunks_prompt` (`prompt_id`). Unanswered modules (question only) get no row.
-
-### `meta`: settings the database was built with
-
-| Key | Example |
+| `program_types` | |
 |---|---|
-| `schema_version` | `1` |
-| `embed_model` | `BAAI/bge-small-en-v1.5` |
-| `embed_dim` | `384` |
+| `type_slug` | Primary key: `fya`, `microinternship` |
+| `name` | Display name |
 
-`make db` refuses to run if `EMBED_DIM` no longer matches `embed_dim`, so vectors from two models are never mixed.
+| `prompts` | |
+|---|---|
+| `prompt_id` | Primary key |
+| `program_type` | → `program_types` |
+| `number` | Position in the question list, from 1. Unique per type. Matches `question` in `cleaned.json`. |
+| `section` | e.g. About Me, Term Objective |
+| `text` | Canonical wording. The other wordings, used only for cleaning, stay in `program_types.py`. |
+
+### `programs`: one row per program (one `cleaned.json`)
+
+| Column | Notes |
+|---|---|
+| `program_slug` | Primary key, e.g. `first-year-advising-portfolio-summer-2025` |
+| `program_id`, `name`, `scraped_at` | From the scrape |
+| `program_type` | → `program_types` |
+
+### `portfolios`: one row per submission
+
+| Column | Notes |
+|---|---|
+| `portfolio_id` | Primary key |
+| `submission_id` | **Unique**: only the latest portfolio per submission is kept |
+| `submitter_id`, `submitted_at` | The student, and when they submitted |
+| `program_slug` | → `programs` |
+| `title`, `full_url` | Used in citations |
+
+### `modules`: every module, with the cleaner's decision
+
+All modules are stored, skipped ones included, so every decision can be inspected (e.g. in PyCharm: `WHERE match = 'none'` or `WHERE status = 'skipped'`).
+
+| Column | Notes |
+|---|---|
+| `module_id` | Primary key (Digication's module ID) |
+| `portfolio_id` | → `portfolios`. Unique together with `position`. |
+| `position` | Order in the portfolio, from 1 |
+| `page` | Portfolio page path. Contains the student's name. |
+| `raw_text` | As scraped, question included |
+| `prompt_id` | → `prompts`; NULL when unassigned or skipped |
+| `answer` | Question stripped; NULL unless `status = 'answered'` |
+| `match` | `text`, `position`, `none`; NULL when skipped |
+| `status` | `answered`, `empty`, `skipped` (enforced by a CHECK) |
+| `note` | The cleaner's reason, e.g. `academic planning`, `out of order` |
+
+### `chunks`: what gets searched
+
+| Column | Notes |
+|---|---|
+| `chunk_id` | Primary key; also the row id in `chunks_fts` and `chunk_vec` |
+| `module_id` | → `modules`. Only `answered` modules get chunks. |
+| `chunk_index` | 0 unless an answer is split for the embedder |
+| `text` | The answer, or a piece of it |
+| `text_hash` | So embed can skip unchanged text |
+
+### `meta`
+
+`schema_version` (2), `embed_model`, `embed_dim`. `make db` refuses a database with another schema version or vector size.
 
 ## Search indexes
 
-| Index | Kind | Filled by | Kept in sync by |
-|---|---|---|---|
-| `chunks_fts` | SQLite FTS5 keyword index over `chunks.text`, BM25 ranking, `porter unicode61` tokenizer (lowercase, accents stripped, "running" matches "run") | Inserting into `chunks` | Three triggers on `chunks`: insert, delete, update of `text` |
-| `chunk_vec` | sqlite-vec `vec0` table: `chunk_id` → `embedding float[EMBED_DIM]`, cosine distance | `make embed` (to be built) | **Nothing automatic.** Whatever deletes chunks must delete their vectors too |
+| Index | Kind | Kept in sync by |
+|---|---|---|
+| `chunks_fts` | FTS5 keyword index over `chunks.text`, BM25 ranking, `porter unicode61` tokenizer | Triggers on `chunks` (insert, delete, update of `text`) |
+| `chunk_vec` | sqlite-vec `vec0`: `chunk_id` → `embedding float[EMBED_DIM]`, cosine distance. Created by `rag/db.py`, since its size depends on `EMBED_DIM`. | **Nothing automatic**: whatever deletes chunks must delete their vectors |
 
-`chunks_fts` is "external content": it stores the search index only and reads the text from `chunks`. `chunk_vec` isn't in `schema.sql`, because its size depends on `EMBED_DIM`; `rag/db.py` creates it.
+Deleting a program cascades to its portfolios, modules and chunks, and the triggers clear the keyword index.
 
-## Where each column comes from
+## Common queries
 
-What ingest has to produce from the scraper's output (`output/<program-slug>/`):
+```sql
+-- Every answer to one question, one per student (the per-question summary use case)
+SELECT pf.title, pf.full_url, m.answer
+FROM modules m
+JOIN prompts p     USING (prompt_id)
+JOIN portfolios pf USING (portfolio_id)
+WHERE p.program_type = 'fya' AND p.number = 7 AND m.status = 'answered';
 
-| Column | Source |
-|---|---|
-| `programs.program_slug` | Output folder name |
-| `programs.program_id`, `name` | `submissions.json` → `program.id`, `program.name` |
-| `programs.scraped_at` | `submissions.json` → `scrapedAt` |
-| `portfolios.*` | `submissions.json` → `submissions[].submissionId` and `submissions[].portfolios[]` (`portfolioId`, `submitterId`, `submittedAt`, `title`, `fullUrl`) |
-| `prompts.text` | Not in the scrape: the question lists in [use-cases-for-rag.md](use-cases-for-rag.md) and their wordings |
-| `chunks.module_id`, `page` | `modules/<submissionId>.json` → `modules[].moduleId`, `modules[].page` |
-| `chunks.text`, `prompt_id` | `modules[].text`, split into question and answer. This is the cleaning step ([ingest-design.md](ingest-design.md)). |
+-- What the cleaner couldn't place, or skipped
+SELECT portfolio_id, position, status, match, note FROM modules
+WHERE match = 'none' OR status = 'skipped'
+ORDER BY portfolio_id, position;
+```
 
-## Commands
+## Rebuilding (and why there are no migrations)
 
-| Command | Does |
-|---|---|
-| `make db` | Create `data/rag.db` from `rag/schema.sql` plus `chunk_vec`. Safe to re-run: never deletes data. |
-| `make db-stats` | Settings from `meta`, and row counts per table |
-| `make reset-db` | Delete the database file (asks first). Everything in it can be rebuilt from `output/`. |
+The database is rebuilt instead of migrated:
 
-To browse it in PyCharm: every table opens normally except `chunk_vec`, which needs the sqlite-vec extension loaded in the console (see [tech-stack.md](tech-stack.md#database-sqlite--fts5--sqlite-vec)).
+```bash
+make reset-db   # delete data/rag.db (asks first)
+make db         # create the current schema, load program types and questions
+make ingest     # load output-to-ingest/*/cleaned.json (to be built)
+make embed      # vectors (to be built)
+```
+
+`make db` refuses a database built with an older schema version and prints these commands.
+
+**Why not Alembic:** migrations protect data that can't be recreated. Everything here is recreated from `cleaned.json` in seconds, so a rebuild is simpler and can't drift. Alembic would also add SQLAlchemy and still need hand-written SQL, because it doesn't understand FTS5, sqlite-vec tables or triggers. Revisit this once the database holds something that exists nowhere else: hand labels, user feedback, or embeddings that are expensive to recompute. Until then, keep hand labels in files (e.g. an overrides file the cleaner reads), not in the database.
 
 ## Changing the schema
 
 1. Edit `rag/schema.sql`. Keep every statement `IF NOT EXISTS`.
 2. Bump `SCHEMA_VERSION` in `rag/db.py`.
-3. There are no migrations yet: `make reset-db`, `make db`, then re-run ingest and embed.
+3. Rebuild: `make reset-db && make db && make ingest`.
 4. Update this doc.
 
-## Planned changes
+## History
 
-From [ingest-design.md](ingest-design.md) (schema_version 2, not built yet):
-
-| Change | Why |
+| Version | Change |
 |---|---|
-| New `program_types` (`fya`, `microinternship`) and `programs.program_type` | Each type has a fixed question list |
-| `prompts` redesigned: `program_type`, `position`, `section`, canonical `text` | Questions come from a fixed list, not detection |
-| New `prompt_variants` | Other wordings of each question, for matching and stripping |
-| `portfolios.submission_id` becomes `UNIQUE` | One portfolio per submission: the latest (highest `portfolio_id`) |
-| New `modules`: every module with `position`, raw text, `prompt_id`, `prompt_match`, answer, `status` | Records how each module was matched to a question, or why it was skipped |
-| `chunks` slimmed to `module_id`, `chunk_index`, `text` | The question link moves to `modules` |
+| 2 | `program_types`, `prompts` as fixed lists per type, `programs.program_type`, unique `portfolios.submission_id`, new `modules`, slimmer `chunks` (linked to `modules`) |
+| 1 | `programs`, `portfolios`, `prompts` detected from the data, `chunks` linked to portfolios |
 
-[ml-module-question-pairing.md](ml-module-question-pairing.md) adds `modules.prompt_confidence` and `runner_up_prompt_id` if the learned matching is built.
+Possible later additions, from [ml-module-question-pairing.md](ml-module-question-pairing.md): `modules.prompt_confidence`, `modules.runner_up_prompt_id`, more `match` values (`model`, `manual`, `llm`).

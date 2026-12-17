@@ -13,8 +13,11 @@ from pathlib import Path
 import sqlite_vec
 
 from rag import config
+from rag.program_types import PROGRAM_TYPES
 
-SCHEMA_VERSION = 1
+# Bump when rag/schema.sql changes. There are no migrations: the database is rebuilt from
+# output-to-ingest/ (make reset-db && make db && make ingest), see docs/schema.md.
+SCHEMA_VERSION = 2
 
 # Plain tables, plus the FTS5 index kept in sync with `chunks` by triggers (see docs/schema.md).
 # The vec0 table is created in init() because its size depends on EMBED_DIM.
@@ -33,12 +36,41 @@ def connect(path=None) -> sqlite3.Connection:
     return db
 
 
+def _check_version(db: sqlite3.Connection) -> None:
+    """Refuse to touch a database built with another schema version."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'meta'").fetchone():
+        return
+    row = db.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+    if row and int(row[0]) != SCHEMA_VERSION:
+        sys.exit(
+            f"{config.DB_PATH} uses schema version {row[0]}, but the code expects {SCHEMA_VERSION}.\n"
+            f"Rebuild it: make reset-db && make db && make ingest"
+        )
+
+
+def _load_program_types(db: sqlite3.Connection) -> None:
+    """Insert or update program_types and prompts from rag/program_types.py."""
+    for t in PROGRAM_TYPES:
+        db.execute(
+            "INSERT INTO program_types(type_slug, name) VALUES (?, ?) "
+            "ON CONFLICT(type_slug) DO UPDATE SET name = excluded.name",
+            (t.slug, t.name),
+        )
+        db.executemany(
+            "INSERT INTO prompts(program_type, number, section, text) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(program_type, number) DO UPDATE SET section = excluded.section, text = excluded.text",
+            [(t.slug, q.number, q.section, q.text) for q in t.questions],
+        )
+
+
 def init() -> None:
     config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     existed = config.DB_PATH.exists()
     db = connect()
+    _check_version(db)
     with db:
         db.executescript(SCHEMA_FILE.read_text())
+        _load_program_types(db)
         # Vectors: one row per chunk, same id as chunks.chunk_id. Cosine distance suits
         # sentence-transformers embeddings. Not tied to `chunks` by triggers: `embed` fills it.
         db.execute(
@@ -71,7 +103,7 @@ def stats() -> None:
     print(f"{config.DB_PATH} ({config.DB_PATH.stat().st_size / 1024:.0f} KB)")
     for key, value in db.execute("SELECT key, value FROM meta ORDER BY key"):
         print(f"  {key:<16} {value}")
-    for table in ("programs", "portfolios", "prompts", "chunks", "chunk_vec"):
+    for table in ("program_types", "prompts", "programs", "portfolios", "modules", "chunks", "chunk_vec"):
         count = db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
         print(f"  {table:<16} {count} rows")
     db.close()
