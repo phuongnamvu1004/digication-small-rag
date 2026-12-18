@@ -10,7 +10,7 @@ RUN := conda run --no-capture-output -n $(ENV_NAME)
 
 PY  := $(RUN) python -m
 
-.PHONY: help env install check remove-env db db-stats reset-db clean-data model-check ingest embed all
+.PHONY: help env install check remove-env db db-stats reset-db clean-data model-check ingest embed all search
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -58,5 +58,9 @@ ingest: ## Load output-to-ingest/<slug>/cleaned.json into data/rag.db, replacing
 
 embed: ## Embed chunks that have no vector yet (REBUILD=1 to re-embed everything)
 	$(PY) rag.embed $(if $(REBUILD),--rebuild)
+
+search: ## Search chunks: Q="..." [MODE=hybrid|keyword|vector] [QUESTION=7] [PROGRAM=<slug>] [K=8] [FULL=1]
+	@test -n "$(Q)" || { echo 'Usage: make search Q="your question"'; exit 1; }
+	$(PY) rag.search "$(Q)" --mode $(or $(MODE),hybrid) $(if $(K),--k $(K)) $(if $(QUESTION),--question $(QUESTION)) $(if $(PROGRAM),--program $(PROGRAM)) $(if $(FULL),--full)
 
 all: db ingest embed ## Build everything from output-to-ingest/: db → ingest → embed

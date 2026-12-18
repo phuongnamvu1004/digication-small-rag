@@ -13,7 +13,7 @@ The plan in one line: a fully local pipeline that reads the scraper's JSON, stor
 | Task runner     | `Makefile`: one target per step (`make db`, `make ingest`, `make embed`, `make search`, …)    | Next step     |
 | Database        | SQLite + FTS5 + [sqlite-vec](https://github.com/asg017/sqlite-vec), one file at `data/rag.db` | Next step     |
 | Embedding model | `sentence-transformers`, start with `BAAI/bge-small-en-v1.5` (384-d)                          | Next step     |
-| Retrieval       | Hybrid: FTS5 BM25 + vector KNN, merged with Reciprocal Rank Fusion                            | Later         |
+| Retrieval       | Hybrid: FTS5 BM25 + vector KNN, merged with Reciprocal Rank Fusion ([search.md](search.md))  | Done          |
 | Reranker        | Cross-encoder, start with `BAAI/bge-reranker-base`                                            | Later         |
 | Generator       | Ollama, native, `llama3.1:8b` (Q4_K_M, already pulled)                                        | Later         |
 | UI              | Streamlit                                                                                     | Later         |
@@ -107,7 +107,7 @@ Every Python step runs through `make` from the repo root. Each target does one t
 | `make model-check` | Download (first time) and test the embedding model: device, vector size, token limit, a sanity test | Done |
 | `make ingest` | Load `output-to-ingest/*/cleaned.json` into `programs`, `portfolios`, `modules` + `chunks`, splitting answers over the model's token limit (FTS index fills itself) | Done |
 | `make embed` | Embed chunks without a vector into `chunk_vec` (`REBUILD=1` re-embeds all, e.g. after changing model) | Done |
-| `make search Q="..."` | Hybrid retrieve + rerank, and print the top chunks | Later |
+| `make search Q="..."` | Keyword + vector search merged with RRF (`MODE=keyword` or `MODE=vector` to compare, `QUESTION=`, `PROGRAM=`, `K=`, `FULL=1`); prints the top chunks with question, portfolio and link. Reranking comes later. | Done |
 | `make answer Q="..."` | Search + Ollama generation, with citations | Later |
 | `make ui` | Start the Streamlit app | Later |
 | `make reset-db` | Delete `data/rag.db` (asks to confirm first) | Next |
@@ -148,7 +148,9 @@ Embedder and reranker run in-process with `sentence-transformers` (`SentenceTran
 
 Ollama currently has six models pulled (~19.6 GB). The budget doc recommends keeping only the one in use. `ollama rm` the rest once the generator is chosen.
 
-## Retrieval flow (later step)
+## Retrieval flow
+
+Steps 1–3 are built (`make search`); see [search.md](search.md) for how they work, settings and measurements. The built version takes the top 30 from each search and adds spelling correction for keyword search.
 
 1. Embed the question with the same model used for the chunks. bge needs the query instruction prefix.
 2. Get the top 50 from `chunks_fts` (BM25) and the top 50 from `chunk_vec` (KNN).

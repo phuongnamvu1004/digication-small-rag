@@ -34,3 +34,10 @@ EMBED_BATCH_SIZE = int(os.environ.get("EMBED_BATCH_SIZE", "32"))
 # 0 = use the model's own limit (minus any document prefix).
 CHUNK_MAX_TOKENS = int(os.environ.get("CHUNK_MAX_TOKENS", "0"))
 CHUNK_OVERLAP_TOKENS = int(os.environ.get("CHUNK_OVERLAP_TOKENS", "64"))
+
+# Search: how many chunks `make search` returns.
+SEARCH_TOP_K = int(os.environ.get("SEARCH_TOP_K", "8"))
+# Hybrid/vector search return nothing if the closest chunk's cosine similarity is below this.
+# Tuned for bge-small on FYA 2025 (relevant queries >= 0.75, off-topic <= 0.59); recheck if the
+# model changes. 0 turns the check off.
+MIN_SIMILARITY = float(os.environ.get("MIN_SIMILARITY", "0.65"))
