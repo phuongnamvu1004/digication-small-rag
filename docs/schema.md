@@ -163,8 +163,8 @@ The database is rebuilt instead of migrated:
 ```bash
 make reset-db   # delete data/rag.db (asks first)
 make db         # create the current schema, load program types and questions
-make ingest     # load output-to-ingest/*/cleaned.json (to be built)
-make embed      # vectors (to be built)
+make ingest     # load output-to-ingest/*/cleaned.json
+make embed      # vectors
 ```
 
 `make db` refuses a database built with an older schema version and prints these commands.

@@ -36,7 +36,7 @@ def connect(path=None) -> sqlite3.Connection:
     return db
 
 
-def _check_version(db: sqlite3.Connection) -> None:
+def check_version(db: sqlite3.Connection) -> None:
     """Refuse to touch a database built with another schema version."""
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'meta'").fetchone():
         return
@@ -67,7 +67,7 @@ def init() -> None:
     config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     existed = config.DB_PATH.exists()
     db = connect()
-    _check_version(db)
+    check_version(db)
     with db:
         db.executescript(SCHEMA_FILE.read_text())
         _load_program_types(db)

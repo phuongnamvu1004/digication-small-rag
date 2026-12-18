@@ -19,5 +19,18 @@ DB_PATH = _path("DB_PATH", "data/rag.db")
 OUTPUT_DIR = _path("OUTPUT_DIR", "output")  # raw scraper output, read by clean
 INGEST_DIR = _path("INGEST_DIR", "output-to-ingest")  # cleaned output, read by ingest
 
+# Hugging Face model cache, shared by every run. "~" is expanded here because the HF libraries
+# read this variable as-is.
+if "HF_HOME" in os.environ:
+    os.environ["HF_HOME"] = str(Path(os.environ["HF_HOME"]).expanduser())
+
+# Embedding model (see rag/embedder.py for per-model settings such as query prefixes).
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
-EMBED_DIM = int(os.environ.get("EMBED_DIM", "384"))  # must match EMBED_MODEL
+EMBED_DIM = int(os.environ.get("EMBED_DIM", "384"))  # must match EMBED_MODEL; checked when it loads
+EMBED_DEVICE = os.environ.get("EMBED_DEVICE", "auto")  # auto = mps (Apple GPU) if available, else cpu
+EMBED_BATCH_SIZE = int(os.environ.get("EMBED_BATCH_SIZE", "32"))
+
+# Chunking: answers longer than the model's token limit are split into overlapping pieces.
+# 0 = use the model's own limit (minus any document prefix).
+CHUNK_MAX_TOKENS = int(os.environ.get("CHUNK_MAX_TOKENS", "0"))
+CHUNK_OVERLAP_TOKENS = int(os.environ.get("CHUNK_OVERLAP_TOKENS", "64"))

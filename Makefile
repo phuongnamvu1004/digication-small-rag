@@ -10,7 +10,7 @@ RUN := conda run --no-capture-output -n $(ENV_NAME)
 
 PY  := $(RUN) python -m
 
-.PHONY: help env install check remove-env db db-stats reset-db clean-data
+.PHONY: help env install check remove-env db db-stats reset-db clean-data model-check ingest embed all
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -35,6 +35,11 @@ remove-env: ## Delete the conda env
 clean-data: ## Split scraped modules into question + answer: output/<slug>/ → output-to-ingest/<slug>/cleaned.json (PROGRAM=<slug> for one)
 	$(PY) rag.clean $(PROGRAM)
 
+# --- Embedding model ---
+
+model-check: ## Download (first time) and test the embedding model set in .env
+	$(PY) rag.embedder check
+
 # --- Database (data/rag.db) ---
 
 db: ## Create data/rag.db and its tables (safe to re-run)
@@ -47,3 +52,11 @@ reset-db: ## Delete data/rag.db (asks first)
 	@printf 'Delete the database (all ingested data and embeddings)? [y/N] '; \
 	read ans; [ "$$ans" = y ] || [ "$$ans" = Y ] || { echo 'Cancelled.'; exit 1; }
 	$(PY) rag.db reset
+
+ingest: ## Load output-to-ingest/<slug>/cleaned.json into data/rag.db, replacing earlier loads (PROGRAM=<slug> for one)
+	$(PY) rag.ingest $(PROGRAM)
+
+embed: ## Embed chunks that have no vector yet (REBUILD=1 to re-embed everything)
+	$(PY) rag.embed $(if $(REBUILD),--rebuild)
+
+all: db ingest embed ## Build everything from output-to-ingest/: db → ingest → embed

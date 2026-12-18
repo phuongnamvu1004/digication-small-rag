@@ -104,13 +104,14 @@ Every Python step runs through `make` from the repo root. Each target does one t
 | `make install` | `pip install -r requirements.txt` into the env | Next |
 | `make db` | Create `data/rag.db` and its schema; does nothing if it already exists | Next |
 | `make clean-data` | Split raw `output/*/` modules into question + answer → `output-to-ingest/*/cleaned.json` | Done |
-| `make ingest` | Load `output-to-ingest/*/cleaned.json` into `programs`, `portfolios`, `modules` + `chunks` (FTS index fills itself) | Next |
-| `make embed` | Embed new or changed chunks into `chunk_vec` | Next |
+| `make model-check` | Download (first time) and test the embedding model: device, vector size, token limit, a sanity test | Done |
+| `make ingest` | Load `output-to-ingest/*/cleaned.json` into `programs`, `portfolios`, `modules` + `chunks`, splitting answers over the model's token limit (FTS index fills itself) | Done |
+| `make embed` | Embed chunks without a vector into `chunk_vec` (`REBUILD=1` re-embeds all, e.g. after changing model) | Done |
 | `make search Q="..."` | Hybrid retrieve + rerank, and print the top chunks | Later |
 | `make answer Q="..."` | Search + Ollama generation, with citations | Later |
 | `make ui` | Start the Streamlit app | Later |
 | `make reset-db` | Delete `data/rag.db` (asks to confirm first) | Next |
-| `make all` | `db` → `ingest` → `embed` | Next |
+| `make all` | `db` → `ingest` → `embed` | Done |
 
 How it runs Python:
 - Targets call `conda run --no-capture-output -n digication-rag python -m rag.<module>`, so they work without activating the env first. `--no-capture-output` makes progress output show up live.
@@ -143,7 +144,7 @@ The extension stays loaded only for that console session. The table tree may sti
 | Reranker | `BAAI/bge-reranker-base` | ~278M params, cross-encoder | `cross-encoder/ms-marco-MiniLM-L-6-v2` (22M, faster); `BAAI/bge-reranker-v2-m3` (568M, stronger) | Reranking ~30 candidates per query is cheap and usually the biggest quality gain after hybrid search. |
 | Generator | `llama3.1:8b` via Ollama (Q4_K_M) | ~4.9 GB | `llama3.2` (3B, ~2 GB) if RAM is tight | Already pulled. It only summarizes and cites retrieved text, so 8B is plenty. |
 
-Embedder and reranker run in-process with `sentence-transformers` (`SentenceTransformer`, `CrossEncoder`) on `device="mps"`. The generator stays in Ollama so its weights load once and are shared across runs.
+Embedder and reranker run in-process with `sentence-transformers` (`SentenceTransformer`, `CrossEncoder`) on `device="mps"`. The embedder lives in `rag/embedder.py`: a profile per supported model (vector size, query/document prefixes), device selection, and token-based splitting of long answers. Switching models means adding a profile, setting `EMBED_MODEL`/`EMBED_DIM` in `.env`, and rebuilding the database. The generator stays in Ollama so its weights load once and are shared across runs.
 
 Ollama currently has six models pulled (~19.6 GB). The budget doc recommends keeping only the one in use. `ollama rm` the rest once the generator is chosen.
 
